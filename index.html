@@ -35,18 +35,41 @@ video{width:100%;border-radius:12px;background:#000;max-height:40vh;object-fit:c
 .empty{color:var(--tx2);padding:14px;font-size:14px}
 .msg{font-size:14px;padding:10px 0;color:var(--ok);min-height:20px}
 .err{background:#fdecec;color:var(--ko);border-radius:10px;padding:10px 12px;margin-top:12px;font-size:14px;display:none}
+[hidden]{display:none!important}
+.tabs{max-width:640px;margin:auto;display:flex;gap:6px;padding:6px 16px 4px}
+.tab{flex:1;padding:10px;border:1px solid var(--bd);background:#fff;border-radius:10px;font-weight:600;color:var(--tx2);cursor:pointer}
+.tab.on{background:var(--or);color:#fff;border-color:var(--or)}
+.shelf{padding:10px 14px;border-bottom:1px solid var(--bd)}.shelf:last-child{border:0}
+.shelf h3{margin:0 0 4px;font-size:13px;color:var(--tx2);font-weight:600}
+.sm{padding:4px 10px;border:1px solid var(--bd);background:#fff;border-radius:8px;cursor:pointer;font-weight:700}
+select{font:inherit;padding:8px;border:1px solid var(--bd);border-radius:8px;background:#fff;max-width:48%}
+.f{display:flex;gap:6px;flex-wrap:wrap;padding:12px 14px}.f input{flex:1 1 70px;padding:8px}
+.hint{color:var(--tx2);font-size:13px;padding:10px 14px}
+details{margin-top:8px}summary{cursor:pointer;font-weight:600;padding:12px 14px}
+.tab{font-size:13px;padding:10px 4px}
+.st{font-size:12px;font-weight:700;white-space:nowrap}.st.ok{color:var(--ok)}.st.part{color:var(--or)}.st.miss{color:var(--ko)}.st.check{color:var(--tx2)}
+textarea{font:inherit;padding:12px;border:1px solid var(--bd);border-radius:10px;width:100%;background:#fff;resize:vertical}
+.fld{display:block;margin-top:10px;font-size:12px;color:var(--tx2);font-weight:600}.fld input,.fld textarea{margin-top:4px;color:var(--tx);font-weight:400;font-size:16px}
+.two{display:flex;gap:8px}.two>*{flex:1}
+.sv{display:flex;align-items:center;gap:10px;margin:12px 0}.sv b{font-size:20px;min-width:28px;text-align:center}
 </style>
 </head>
 <body>
-<header><h1>Family <b>OS</b></h1><button class="who" id="who"></button></header>
+<header><h1>Family <b>OS</b> <small style="font-size:11px;color:var(--tx2);font-weight:400">v6</small></h1><button class="who" id="who"></button></header>
+<nav class="tabs"><button class="tab on" data-v="Courses">Courses</button><button class="tab" data-v="Stock">Stock</button><button class="tab" data-v="Range">Rangement</button><button class="tab" data-v="Rec">Recettes</button></nav>
 <main>
+<div id="vCourses">
   <form id="add"><input id="name" placeholder="Ajouter un article…" autocomplete="off" required><button class="btn">Ajouter</button></form>
   <div class="err" id="err"></div>
   <h2>À acheter</h2><div class="card" id="todo"></div>
   <h2>Scannés</h2><div class="card" id="scanned"></div>
   <h2>Achats supplémentaires</h2><div class="card" id="extra"></div>
+</div>
+<div id="vStock" hidden></div>
+<div id="vRange" hidden></div>
+<div id="vRec" hidden></div>
 </main>
-<div class="bar"><div>
+<div class="bar" id="bar"><div>
   <button class="btn" id="scanBtn">Scanner</button>
   <button class="btn alt" id="finish">Terminer les courses</button>
 </div></div>
@@ -69,7 +92,22 @@ const $ = s => document.querySelector(s);
 const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let items = [], who = localStorage.getItem('who') || '';
 
-function showErr(e){ const b=$('#err'); b.textContent = e ? 'Erreur : ' + (e.message||e) : ''; b.style.display = e ? 'block' : 'none'; }
+function toast(m){
+  let b = document.getElementById('okFix');
+  if(!b){ document.body.insertAdjacentHTML('beforeend', '<div id="okFix" style="position:fixed;left:12px;right:12px;top:12px;z-index:98;background:#16A36A;color:#fff;border-radius:10px;padding:12px 14px;font-size:14px;display:none"></div>'); b = document.getElementById('okFix'); }
+  b.textContent = m; b.style.display = 'block'; clearTimeout(b._t); b._t = setTimeout(() => b.style.display = 'none', 3500);
+}
+let errTimer;
+function showErr(e){
+  if(!e) return;                                   // on n'efface plus l'erreur en silence
+  let b = document.getElementById('errFix');
+  if(!b){ document.body.insertAdjacentHTML('beforeend', '<div id="errFix" style="position:fixed;left:12px;right:12px;top:12px;z-index:99;background:#E5484D;color:#fff;border-radius:10px;padding:12px 14px;font-size:14px;display:none;box-shadow:0 4px 14px rgba(0,0,0,.2)"></div>'); b = document.getElementById('errFix'); b.onclick = () => b.style.display = 'none'; }
+  const m = String(e.message || e);
+  const hint = /relation|does not exist|schema cache|Could not find/i.test(m) ? ' → Une table ou une colonne manque : relance le script SQL dans Supabase.'
+             : /row-level security|policy/i.test(m) ? ' → Autorisation refusée : relance le script SQL (partie « ACCÈS »).' : '';
+  b.textContent = 'Erreur : ' + m + hint + '  (touche pour fermer)'; b.style.display = 'block';
+  clearTimeout(errTimer); errTimer = setTimeout(() => b.style.display = 'none', 15000);
+}
 function askWho(){ const n = prompt('Ton prénom ?', who); if(n){ who = n.trim(); localStorage.setItem('who', who); } $('#who').textContent = who ? '👤 ' + who : 'Prénom ?'; }
 
 async function load(){
@@ -131,11 +169,51 @@ $('#scanBtn').onclick = openScan; $('#closeScan').onclick = closeScan;
 
 async function lookup(code){
   try{
-    const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=product_name,brands`);
+    const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=product_name,brands,generic_name,categories`);
     const j = await r.json();
-    if(j.status === 1 && j.product && j.product.product_name) return j.product.product_name + (j.product.brands ? ' — ' + j.product.brands.split(',')[0] : '');
+    if(j.status === 1 && j.product && j.product.product_name){
+      const p = j.product;
+      return { name: p.product_name + (p.brands ? ' — ' + p.brands.split(',')[0] : ''),
+               text: [p.product_name, p.generic_name, p.categories].join(' ') };
+    }
   }catch(_){}
-  return '';
+  return null;
+}
+
+// Comparaison produit scanné / articles de la liste
+const STOP = new Set(['de','du','des','la','le','les','et','au','aux','en','un','une','bio','sans','avec']);
+const toks = s => (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  .split(/[^a-z0-9]+/).filter(w => w.length > 1 && !STOP.has(w)).map(w => w.replace(/(s|x)$/, ''));
+function rank(text, list){
+  const P = [...new Set(toks(text))];
+  return list.map(i => {
+    const t = toks(i.name);
+    const m = t.filter(w => P.some(p => p === w || (p.length > 3 && w.length > 3 && (p.startsWith(w) || w.startsWith(p))))).length;
+    return { i, m, s: t.length ? m / t.length : 0 };
+  }).filter(c => c.s > 0).sort((a, b) => b.s - a.s || b.m - a.m);
+}
+
+let lastAct = null;
+function say(html, color){ $('#msg').style.color = color || 'var(--ok)'; $('#msg').innerHTML = html; }
+function undoBtn(){ return ' <button class="x" id="undo" style="font-size:13px;color:var(--or)">Annuler</button>'; }
+$('#msg').addEventListener('click', async e => {
+  if(e.target.id !== 'undo' || !lastAct) return;
+  const a = lastAct; lastAct = null;
+  const r = a.type === 'extra'
+    ? await SB.from('shopping_items').delete().eq('id', a.id)
+    : await SB.from('shopping_items').update({ got: a.got, barcode: a.barcode }).eq('id', a.id);
+  showErr(r.error); await load(); say('Annulé', 'var(--tx2)');
+});
+
+async function linkTo(it, code){
+  const r = await SB.from('shopping_items').update({ barcode: code, got: it.got + 1 }).eq('id', it.id);
+  if(r.error) return showErr(r.error);
+  lastAct = { type: 'link', id: it.id, got: it.got, barcode: it.barcode || null };
+}
+async function addExtra(name, code){
+  const r = await SB.from('shopping_items').insert({ name, kind: 'extra', qty: 1, got: 1, barcode: code, added_by: who }).select().single();
+  if(r.error) return showErr(r.error);
+  lastAct = { type: 'extra', id: r.data.id };
 }
 
 async function onCode(code){
@@ -145,39 +223,50 @@ async function onCode(code){
   last = { code, t: now };
   if(navigator.vibrate) navigator.vibrate(60);
 
-  // 1) Code déjà connu : on valide directement
+  // 1) Code déjà connu : validation directe
   const known = items.find(i => i.barcode === code);
   if(known){
     const patch = known.kind === 'extra' ? { qty: known.qty + 1, got: known.got + 1 } : { got: known.got + 1 };
     const r = await SB.from('shopping_items').update(patch).eq('id', known.id);
     if(r.error) return showErr(r.error);
-    await load(); $('#msg').style.color = 'var(--ok)'; $('#msg').textContent = '✓ ' + known.name; return;
+    lastAct = { type: 'link', id: known.id, got: known.got, barcode: known.barcode };
+    await load(); return say('✓ ' + esc(known.name) + undoBtn());
   }
 
-  // 2) Code nouveau : on demande à quel article il correspond
-  busy = true;
-  $('#msg').style.color = 'var(--tx2)'; $('#msg').textContent = 'Recherche du produit…';
-  const found = await lookup(code);
-  $('#msg').textContent = '';
+  // 2) Code nouveau : on compare avec la liste
+  busy = true; say('Analyse du produit…', 'var(--tx2)');
+  const p = await lookup(code);
   const todo = items.filter(i => i.kind === 'liste' && i.got < i.qty);
-  $('#choice').innerHTML = `<p><b>${esc(found || 'Produit inconnu')}</b><br><small style="color:var(--tx2)">${esc(code)}</small></p>
-    ${todo.length ? '<small>C\'est quel article de ta liste ?</small>' : ''}
-    ${todo.map(i => `<button class="opt" data-link="${i.id}">${esc(i.name)}</button>`).join('')}
-    <input id="xname" value="${esc(found)}" placeholder="Nom du produit" style="width:100%;margin-top:10px">
+  const cands = p ? rank(p.text, todo) : [];
+  const best = cands[0], second = cands[1];
+  const sure = best && best.s >= 1 && (!second || second.s < 1 || second.m < best.m);
+
+  if(sure){                                   // certain : on valide sans rien demander
+    await linkTo(best.i, code); busy = false; await load();
+    return say(`✓ ${esc(p.name)} → « ${esc(best.i.name)} »` + undoBtn());
+  }
+  if(p && !cands.length){                     // aucun lien avec la liste : achat supplémentaire
+    await addExtra(p.name, code); busy = false; await load();
+    return say(`➕ ${esc(p.name)} ajouté aux achats supplémentaires` + undoBtn());
+  }
+
+  // 3) Doute (ou produit inconnu) : on pose la question
+  say('', 'var(--tx2)');
+  const likely = cands.map(c => c.i.id);
+  const ordered = [...cands.map(c => c.i), ...todo.filter(i => !likely.includes(i.id))];
+  $('#choice').innerHTML = `<p><b>${esc(p ? p.name : 'Produit inconnu')}</b><br><small style="color:var(--tx2)">${esc(code)}</small></p>
+    ${ordered.length ? '<small>Je ne suis pas sûr. C\'est quel article ?</small>' : ''}
+    ${ordered.map(i => `<button class="opt" data-link="${i.id}">${esc(i.name)}${likely.includes(i.id) ? ' <small style="color:var(--or)">· probable</small>' : ''}</button>`).join('')}
+    <input id="xname" value="${esc(p ? p.name : '')}" placeholder="Nom du produit" style="width:100%;margin-top:10px">
     <button class="opt" id="asExtra">➕ Achat supplémentaire (pas dans la liste)</button>
     <button class="opt" id="skip">Ignorer</button>`;
   $('#choice').onclick = async e => {
-    const t = e.target; let r;
-    if(t.dataset.link){
-      const it = items.find(i => i.id === t.dataset.link);
-      r = await SB.from('shopping_items').update({ barcode: code, got: it.got + 1 }).eq('id', it.id);
-    } else if(t.id === 'asExtra'){
-      const name = $('#xname').value.trim() || 'Produit ' + code;
-      r = await SB.from('shopping_items').insert({ name, kind: 'extra', qty: 1, got: 1, barcode: code, added_by: who });
-    } else if(t.id !== 'skip'){ return; }
-    if(r && r.error) return showErr(r.error);
+    const t = e.target.closest('button'); if(!t) return;
+    if(t.dataset.link){ await linkTo(items.find(i => i.id === t.dataset.link), code); }
+    else if(t.id === 'asExtra'){ await addExtra($('#xname').value.trim() || 'Produit ' + code, code); }
+    else if(t.id !== 'skip'){ return; }
     $('#choice').innerHTML = ''; busy = false; await load();
-    $('#msg').style.color = 'var(--ok)'; $('#msg').textContent = r ? '✓ Enregistré' : 'Ignoré';
+    say(t.id === 'skip' ? 'Ignoré' : '✓ Enregistré' + undoBtn());
   };
 }
 
@@ -185,6 +274,425 @@ async function onCode(code){
 if(!who) askWho(); else $('#who').textContent = '👤 ' + who;
 load();
 SB.channel('items').on('postgres_changes', { event: '*', schema: 'public', table: 'shopping_items' }, load).subscribe();
+</script>
+
+<script>
+// ================= STOCK & RANGEMENT =================
+let openPl = {}, shelves = [], stock = [], prop = {}, lastP = null, finishing = false;
+
+// Le produit scanné (nom + catégories) est mémorisé pour deviner sa conservation
+const _lookup = lookup; lookup = async c => (lastP = await _lookup(c));
+linkTo = async function(it, code){
+  const info = lastP ? lastP.text : null;
+  const r = await SB.from('shopping_items').update({ barcode: code, got: it.got + 1, info: info || it.info || null }).eq('id', it.id);
+  if(r.error) return showErr(r.error);
+  lastAct = { type: 'link', id: it.id, got: it.got, barcode: it.barcode || null };
+};
+addExtra = async function(name, code){
+  const r = await SB.from('shopping_items').insert({ name, kind: 'extra', qty: 1, got: 1, barcode: code, added_by: who, info: lastP ? lastP.text : null }).select().single();
+  if(r.error) return showErr(r.error);
+  lastAct = { type: 'extra', id: r.data.id };
+};
+
+const norm = t => (t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+function guessCons(t){
+  const n = norm(t);
+  if(/surgel|congel|glace|sorbet/.test(n)) return 'congele';
+  if(/yaourt|fromage|beurre|creme|oeuf|viande|poulet|boeuf|porc|jambon|charcuterie|saucisse|poisson|saumon|lardon|salade|legume|fruit|pomme|poire|carotte|courgette|orange|raisin|frais|refriger/.test(n)) return 'frais';
+  if(/\blait\b/.test(n) && !/uht|longue conservation/.test(n)) return 'frais';
+  return 'ambiant';
+}
+const GROUPS = Object.fromEntries(Object.entries({
+  pates:['pates','spaghetti','tagliatelle','macaroni','penne','coquillette','nouille'],
+  riz:['riz','semoule','ble','quinoa','boulgour'],
+  conserve:['conserve','thon','sardine','mais','haricot','lentille','pois'],
+  boisson:['eau','jus','soda','biere','vin','boisson','sirop','cafe','the'],
+  sucre:['cereale','confiture','miel','chocolat','biscuit','gateau','sucre','farine'],
+  laitier:['lait','yaourt','fromage','beurre','creme','oeuf'],
+  viande:['viande','poulet','jambon','saucisse','steak','poisson','charcuterie','lardon'],
+  fruitleg:['fruit','legume','salade','pomme','carotte','banane','tomate','courgette','poire','orange']
+}).map(([k, v]) => [k, v.flatMap(w => toks(w))]));
+function groupOf(name){ const tk = toks(name); for(const k in GROUPS) if(GROUPS[k].some(w => tk.some(t => t === w || (w.length > 3 && t.startsWith(w))))) return k; return null; }
+const zoneLabel = { etagere: 'Étagère', legumes: 'Bac à légumes', porte: 'Porte', congelo: 'Congélateur' };
+const shelfLabel = sh => (sh.place === 'placard' ? 'Placard' : 'Frigo') + ' · ' + sh.name;
+const toPlace = () => stock.filter(s => s.status !== 'epuise' && !s.shelf_id);
+
+async function loadStock(){
+  const [a, b] = await Promise.all([SB.from('storage_shelves').select('*').order('position'), SB.from('stock_items').select('*').order('name')]);
+  showErr(a.error || b.error); shelves = a.data || []; stock = b.data || [];
+  renderStock(); renderRange();
+}
+
+function show(v, noload){
+  for(const k of ['Courses', 'Stock', 'Range']) $('#v' + k).hidden = k !== v;
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.dataset.v === v));
+  $('#bar').hidden = v !== 'Courses';
+  if(v !== 'Courses' && !noload) loadStock();
+}
+document.querySelectorAll('.tab').forEach(t => t.onclick = () => show(t.dataset.v));
+document.addEventListener('toggle', e => { if(e.target.dataset && e.target.dataset.pl) openPl[e.target.dataset.pl] = e.target.open; }, true);
+
+// ---------- Onglet Stock ----------
+let itemRow = s => `<div class="row"><div class="n"><span>${esc(s.name)}</span></div>
+  <button class="sm" data-act="minus" data-id="${s.id}">−</button><div class="cnt">${Number(s.qty)}</div><button class="sm" data-act="plus" data-id="${s.id}">+</button></div>`;
+function renderStock(){
+  const pl = toPlace(), out = stock.filter(s => s.status === 'epuise');
+  let h = '';
+  if(pl.length) h += `<h2>À ranger (${pl.length})</h2><div class="card">${pl.map(itemRow).join('')}<div class="hint">Va dans « Rangement » pour les placer.</div></div>`;
+  for(const place of ['placard', 'frigo']){
+    const shs = shelves.filter(x => x.place === place);
+    h += `<h2>${place === 'placard' ? 'Placard' : 'Réfrigérateur'}</h2><div class="card">`;
+    if(!shs.length) h += `<div class="empty">Aucune étagère configurée. Ajoute-les dans « Rangement ».</div>`;
+    for(const sh of shs){
+      const its = stock.filter(s => s.shelf_id === sh.id && s.status !== 'epuise');
+      h += `<div class="shelf"><h3>${esc(sh.name)}${sh.zone !== 'etagere' ? ' · ' + zoneLabel[sh.zone] : ''}</h3>${its.length ? its.map(itemRow).join('') : '<div class="empty" style="padding:4px 0">Vide</div>'}</div>`;
+    }
+    h += '</div>';
+  }
+  if(out.length) h += `<h2>Épuisés</h2><div class="card">${out.map(itemRow).join('')}</div>`;
+  $('#vStock').innerHTML = h;
+}
+
+async function consume(id, d){
+  const s = stock.find(x => x.id === id); if(!s) return;
+  const q = Math.max(0, Number(s.qty) + d); if(q === Number(s.qty)) return;
+  const patch = { qty: q };
+  if(q === 0) patch.status = 'epuise'; else if(s.status === 'epuise') patch.status = s.shelf_id ? 'range' : 'a_ranger';
+  const r = await SB.from('stock_items').update(patch).eq('id', id); if(r.error) return showErr(r.error);
+  await SB.from('stock_movements').insert({ stock_item_id: id, type: d < 0 ? 'consommation' : 'correction', delta: q - Number(s.qty), by_who: who });
+  if(q === 0 && !items.some(i => i.kind === 'liste' && i.got < i.qty && i.name.toLowerCase() === s.name.toLowerCase()) && confirm(`« ${s.name} » est épuisé. L'ajouter à la liste de courses ?`))
+    await SB.from('shopping_items').insert({ name: s.name, added_by: who });
+  await load(); loadStock();
+}
+
+// ---------- Onglet Rangement ----------
+function shelfForm(place){
+  const z = place === 'frigo' ? `<select id="z-${place}"><option value="etagere">Étagère</option><option value="legumes">Bac à légumes</option><option value="porte">Porte</option><option value="congelo">Congélateur</option></select>` : '';
+  return `<div class="f"><input id="n-${place}" placeholder="Nom (facultatif)">${z}
+    <input id="w-${place}" type="number" placeholder="Larg. cm"><input id="d-${place}" type="number" placeholder="Prof. cm"><input id="h-${place}" type="number" placeholder="Haut. cm">
+    <button class="btn" data-addshelf="${place}">Ajouter</button></div>`;
+}
+function renderRange(){
+  let h = '';
+  const pl = toPlace();
+  h += `<h2>Ranger les produits</h2><div class="card">`;
+  if(!shelves.length) h += `<div class="empty">Commence par ajouter tes étagères ci-dessous.</div>`;
+  else if(!pl.length) h += `<div class="empty">Rien à ranger.</div>`;
+  else {
+    const opts = sel => `<option value="">— Pas d'emplacement —</option>` + shelves.map(sh => `<option value="${sh.id}" ${sel === sh.id ? 'selected' : ''}>${esc(shelfLabel(sh))}</option>`).join('');
+    h += pl.map(s => `<div class="row"><div class="n"><span>${esc(s.name)} <b>×${Number(s.qty)}</b></span><small>${{ ambiant: 'Ambiant', frais: 'Frais', congele: 'Surgelé' }[s.conservation]}</small></div>
+      <select data-prop="${s.id}">${opts(prop[s.id])}</select></div>`).join('');
+    h += `<div class="f"><button class="btn alt" id="doPropose">Proposer un rangement</button><button class="btn" id="doApply">Confirmer le rangement</button></div>
+      <div class="hint">Rien n'est rangé tant que tu n'as pas confirmé. Tu peux changer chaque emplacement.</div>`;
+  }
+  h += `</div><h2>Mes étagères</h2>`;
+  for(const place of ['placard', 'frigo']){
+    const shs = shelves.filter(x => x.place === place);
+    h += `<div class="card" style="margin-bottom:10px"><details data-pl="${place}" ${openPl[place] === false ? '' : 'open'}><summary>${place === 'placard' ? 'Placard' : 'Réfrigérateur'} · ${shs.length} étagère(s)</summary>
+      ${shs.map(sh => `<div class="row"><div class="n"><span>${esc(sh.name)}</span><small>${zoneLabel[sh.zone]}${sh.width_cm ? ` · ${sh.width_cm}×${sh.depth_cm || '?'}×${sh.height_cm || '?'} cm` : ''}</small></div><button class="x" data-delshelf="${sh.id}">×</button></div>`).join('')}
+      ${shelfForm(place)}</details></div>`;
+  }
+  $('#vRange').innerHTML = h;
+}
+
+// Proposition : même catégorie ensemble, zone adaptée à la conservation, étagères équilibrées
+function propose(){
+  const onShelf = {}; shelves.forEach(sh => onShelf[sh.id] = stock.filter(s => s.shelf_id === sh.id && s.status !== 'epuise'));
+  prop = {};
+  for(const it of toPlace()){
+    const g = groupOf(it.name), tk = toks(it.name);
+    const ok = sh => it.conservation === 'ambiant' ? sh.place === 'placard'
+      : it.conservation === 'congele' ? sh.zone === 'congelo'
+      : sh.place === 'frigo' && (sh.zone === 'etagere' || (sh.zone === 'legumes' && g === 'fruitleg') || (sh.zone === 'porte' && g === 'boisson'));
+    let best = null, bs = -1e9;
+    for(const sh of shelves.filter(ok)){
+      const cur = onShelf[sh.id];
+      let sc = -0.3 * cur.length;
+      if(g && cur.some(o => groupOf(o.name) === g)) sc += 3;
+      sc += cur.reduce((a, o) => a + toks(o.name).filter(t => tk.includes(t)).length, 0);
+      if(sh.zone === 'legumes' && g === 'fruitleg') sc += 4;
+      if(sc > bs){ bs = sc; best = sh; }
+    }
+    prop[it.id] = best ? best.id : null;
+    if(best) onShelf[best.id].push(it);
+  }
+}
+async function applyRange(){
+  for(const id in prop){
+    if(!prop[id]) continue;
+    const sh = shelves.find(x => x.id === prop[id]);
+    const r = await SB.from('stock_items').update({ shelf_id: prop[id], status: 'range' }).eq('id', id); if(r.error) return showErr(r.error);
+    await SB.from('stock_movements').insert({ stock_item_id: id, type: 'transfert', detail: shelfLabel(sh), by_who: who });
+  }
+  prop = {}; await loadStock(); show('Stock', true);
+}
+
+document.addEventListener('click', async e => {
+  const t = e.target.closest('button'); if(!t) return;
+  if(t.dataset.act) return consume(t.dataset.id, t.dataset.act === 'plus' ? 1 : -1);
+  if(t.id === 'doPropose'){ propose(); return renderRange(); }
+  if(t.id === 'doApply'){ if(!Object.keys(prop).length) propose(); return applyRange(); }
+  if(t.dataset.delshelf){ if(confirm('Supprimer cette étagère ? Les produits dessus repasseront « à ranger ».')){ const r = await SB.from('storage_shelves').delete().eq('id', t.dataset.delshelf); showErr(r.error); loadStock(); } return; }
+  if(t.dataset.addshelf){
+    const pc = t.dataset.addshelf, v = id => { const el = document.getElementById(id + '-' + pc); return el ? el.value.trim() : ''; };
+    const n = shelves.filter(x => x.place === pc).length + 1;
+    const num = x => x ? Number(x) : null;
+    const r = await SB.from('storage_shelves').insert({ place: pc, name: v('n') || (pc === 'frigo' && v('z') && v('z') !== 'etagere' ? zoneLabel[v('z')] : 'Étagère ' + n), zone: v('z') || 'etagere', position: n, width_cm: num(v('w')), depth_cm: num(v('d')), height_cm: num(v('h')) }).select();
+    showErr(r.error);
+    if(!r.error) toast(r.data && r.data.length ? `✓ Étagère « ${r.data[0].name} » enregistrée` : '⚠ Rien n\'a été enregistré (autorisation ?)');
+    loadStock();
+  }
+});
+document.addEventListener('change', e => { if(e.target.dataset && e.target.dataset.prop) prop[e.target.dataset.prop] = e.target.value || null; });
+
+// ---------- Entrée en stock à la fin des courses ----------
+async function stockIn(list){
+  const { data: cur, error } = await SB.from('stock_items').select('*'); if(error) throw error;
+  for(const i of list){
+    const n = i.kind === 'extra' ? i.qty : i.got;
+    const m = cur.find(s => (i.barcode && s.barcode === i.barcode) || s.name.toLowerCase() === i.name.toLowerCase());
+    let id;
+    if(m){
+      const st = m.status === 'epuise' ? (m.shelf_id ? 'range' : 'a_ranger') : m.status;
+      const r = await SB.from('stock_items').update({ qty: Number(m.qty) + n, status: st, bought_at: new Date().toISOString().slice(0, 10) }).eq('id', m.id);
+      if(r.error) throw r.error; id = m.id;
+    } else {
+      const r = await SB.from('stock_items').insert({ name: i.name, barcode: i.barcode, info: i.info, qty: n, conservation: guessCons(i.name + ' ' + (i.info || '')) }).select().single();
+      if(r.error) throw r.error; id = r.data.id;
+    }
+    await SB.from('stock_movements').insert({ stock_item_id: id, type: 'achat', delta: n, by_who: who, detail: 'Courses' });
+  }
+}
+$('#finish').onclick = async () => {
+  if(finishing) return;
+  const sel = items.filter(i => i.kind === 'extra' || i.got >= i.qty);
+  if(!sel.length){ alert("Rien n'a été scanné."); return; }
+  if(!confirm(`Terminer les courses ? ${sel.length} article(s) entrent en stock.`)) return;
+  finishing = true;
+  try{
+    await stockIn(sel);                                   // 1) stock + historique
+    const r = await SB.from('shopping_items').update({ archived: true }).in('id', sel.map(i => i.id));
+    if(r.error) throw r.error;                            // 2) on archive la liste
+    await load(); await loadStock(); propose(); renderRange(); show('Range', true);
+  }catch(e){ showErr(e); }
+  finishing = false;
+};
+
+loadStock();
+SB.channel('stock').on('postgres_changes', { event: '*', schema: 'public', table: 'stock_items' }, loadStock)
+  .on('postgres_changes', { event: '*', schema: 'public', table: 'storage_shelves' }, loadStock).subscribe();
+</script>
+<script>
+// ================= RECETTES =================
+let recipes = [], ings = [], rv = { mode: 'list', id: null, sv: 4, q: '', msg: '' }, busyRec = false;
+const UF = { g: ['m', 1], kg: ['m', 1000], ml: ['v', 1], cl: ['v', 10], l: ['v', 1000], 'unité': ['c', 1] };
+const fam = u => UF[u] ? UF[u][0] : 'c', fac = u => UF[u] ? UF[u][1] : 1;
+const fmt = n => String(Math.round(n * 100) / 100).replace('.', ',');
+const cap = t => t ? t[0].toUpperCase() + t.slice(1) : t;
+function normUnit(u){
+  u = norm(u || '').replace(/\.$/, '');
+  if(!u || /^(u|unite|unites|piece|pieces|pc)$/.test(u)) return 'unité';
+  if(/^litres?$/.test(u)) return 'l'; if(/^grammes?$/.test(u)) return 'g';
+  return UF[u] ? u : null;
+}
+function parseLine(l){
+  const m = l.match(/^(\d+(?:[.,]\d+)?)\s*([A-Za-zÀ-ÿ.]+)?\s*(.*)$/); if(!m) return null;
+  const qty = parseFloat(m[1].replace(',', '.')); let u = m[2] ? normUnit(m[2]) : 'unité', name = m[3];
+  if(m[2] && !u){ u = 'unité'; name = (m[2] + ' ' + m[3]).trim(); }
+  name = name.replace(/^(de |d'|du |des )/i, '').trim();
+  return name && qty > 0 ? { qty, unit: u, name } : null;
+}
+
+// --- Stock : quantités avec unité, modifiables ---
+row = function(i){
+  const mode = i.kind === 'extra' ? 'extra' : (i.got >= i.qty ? 'scanned' : 'todo');
+  const cnt = mode === 'extra' ? '×' + i.qty : `${i.got}/${i.qty}`;
+  const need = i.need_qty ? ` · ${fmt(Number(i.need_qty))} ${i.need_unit}` : '';
+  return `<div class="row ${mode === 'scanned' ? 'done' : ''}"><div class="n"><span>${esc(cap(i.name))}</span><small>${esc(i.added_by || '')}${need}</small></div>
+    <div class="cnt ${mode === 'scanned' ? 'ok' : ''}">${cnt}</div><button class="x" data-del="${i.id}" aria-label="Supprimer">×</button></div>`;
+};
+const _fillOld = fill;
+fill = (sel, list, mode, empty) => { $(sel).innerHTML = list.length ? list.map(i => row(i)).join('') : `<div class="empty">${empty}</div>`; };
+itemRow = s => `<div class="row"><div class="n"><span>${esc(s.name)}</span></div>
+  <button class="sm" data-act="minus" data-id="${s.id}">−</button><div class="cnt">${fmt(Number(s.qty))} ${s.unit === 'unité' ? '' : s.unit}</div><button class="sm" data-act="plus" data-id="${s.id}">+</button>
+  <button class="sm" data-edit="${s.id}" aria-label="Modifier">✎</button></div>`;
+const _consume = consume;
+consume = (id, d) => { const s = stock.find(x => x.id === id); return _consume(id, d * (s && s.unit !== 'unité' ? 100 : 1)); };
+document.addEventListener('click', async e => {
+  const t = e.target.closest('button'); if(!t || !t.dataset.edit) return;
+  const s = stock.find(x => x.id === t.dataset.edit); if(!s) return;
+  const q = prompt(`Quantité de « ${s.name} » (juste le nombre) ?`, Number(s.qty)); if(q === null) return;
+  const u = prompt('Unité : unité, g, kg, ml ou l ?', s.unit); if(u === null) return;
+  let n = parseFloat(q.replace(',', '.')), un = normUnit(u);
+  if(isNaN(n) || n < 0 || !un || un === 'cl') return alert('Valeur non comprise.');
+  if(un === 'kg'){ n *= 1000; un = 'g'; } if(un === 'l'){ n *= 1000; un = 'ml'; }
+  const r = await SB.from('stock_items').update({ qty: n, unit: un, status: n === 0 ? 'epuise' : (s.shelf_id ? 'range' : 'a_ranger') }).eq('id', s.id);
+  if(r.error) return showErr(r.error);
+  await SB.from('stock_movements').insert({ stock_item_id: s.id, type: 'correction', delta: n - Number(s.qty), detail: 'Modification manuelle (' + un + ')', by_who: who });
+  loadStock();
+});
+
+// --- Navigation : nouvel onglet ---
+show = function(v, noload){
+  for(const k of ['Courses', 'Stock', 'Range', 'Rec']) $('#v' + k).hidden = k !== v;
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.dataset.v === v));
+  $('#bar').hidden = v !== 'Courses';
+  if(v === 'Rec') loadRec(); else if(v !== 'Courses' && !noload) loadStock();
+};
+
+// --- Données ---
+async function loadRec(){
+  await loadStock();
+  const [a, b] = await Promise.all([SB.from('recipes').select('*').order('name'), SB.from('recipe_ingredients').select('*').order('position')]);
+  showErr(a.error || b.error); recipes = a.data || []; ings = b.data || []; renderRec();
+}
+const recIngs = id => ings.filter(g => g.recipe_id === id);
+
+// --- Comparaison ingrédient / stock ---
+function avail(g, f){
+  const need = Number(g.qty) * f * fac(g.unit);
+  const ms = rank(g.name, stock).filter(c => c.s >= 1).map(c => c.i);
+  const comp = ms.filter(x => fam(x.unit) === fam(g.unit));
+  const have = comp.reduce((a, x) => a + Number(x.qty), 0);
+  const st = comp.length && have >= need - 1e-9 ? 'ok' : have > 0 ? 'part' : (ms.length && !comp.length ? 'check' : 'miss');
+  return { need, have, st, ms, comp, missing: Math.max(0, need - have) };
+}
+const stLabel = { ok: 'Disponible', part: 'Partiel', miss: 'Manquant', check: 'À vérifier' };
+
+// --- Affichage ---
+function renderRec(){
+  const el = $('#vRec');
+  if(rv.mode === 'edit') return renderEdit(el);
+  const r = recipes.find(x => x.id === rv.id);
+  if(rv.mode === 'view' && r) return renderView(el, r);
+  rv.mode = 'list';
+  el.innerHTML = `<h2>Recettes</h2><form onsubmit="return false" style="margin-bottom:10px"><input id="recQ" placeholder="Rechercher une recette…" value="${esc(rv.q)}"><button class="btn" data-r="new" type="button">+ Nouvelle</button></form><div class="card" id="recList"></div>`;
+  fillList();
+}
+function fillList(){
+  const q = norm(rv.q), l = recipes.filter(r => !q || norm(r.name + ' ' + (r.category || '')).includes(q)).sort((a, b) => (b.favorite - a.favorite) || a.name.localeCompare(b.name));
+  $('#recList').innerHTML = l.length ? l.map(r => `<div class="row" data-r="open" data-id="${r.id}" style="cursor:pointer"><div class="n"><span>${r.favorite ? '★ ' : ''}${esc(r.name)}</span><small>${esc(r.category || '')}${r.category ? ' · ' : ''}${r.base_servings} pers.${r.prep_min || r.cook_min ? ' · ' + ((r.prep_min || 0) + (r.cook_min || 0)) + ' min' : ''}</small></div><span style="color:var(--tx2)">›</span></div>`).join('')
+    : `<div class="empty">${recipes.length ? 'Aucun résultat.' : 'Aucune recette pour le moment. Crée la première !'}</div>`;
+}
+function renderView(el, r){
+  const f = rv.sv / r.base_servings, L = recIngs(r.id);
+  el.innerHTML = `<h2><span data-r="back" style="cursor:pointer;color:var(--or)">‹ Recettes</span></h2>
+    <div class="card" style="padding:14px"><div style="display:flex;justify-content:space-between;align-items:start;gap:8px"><b style="font-size:20px">${esc(r.name)}</b><button class="x" data-r="fav" style="color:var(--or)">${r.favorite ? '★' : '☆'}</button></div>
+    <div style="color:var(--tx2);font-size:14px">${esc(r.category || '')}${r.prep_min ? ' · préparation ' + r.prep_min + ' min' : ''}${r.cook_min ? ' · cuisson ' + r.cook_min + ' min' : ''}</div>
+    ${r.description ? `<p>${esc(r.description)}</p>` : ''}
+    <div class="sv">Pour <button class="sm" data-r="minus">−</button><b>${rv.sv}</b><button class="sm" data-r="plus">+</button> personne(s)<small style="color:var(--tx2)">(recette de base : ${r.base_servings})</small></div></div>
+    <h2>Ingrédients</h2><div class="card">${L.map(g => { const a = avail(g, f);
+      return `<div class="row"><div class="n"><span>${fmt(Number(g.qty) * f)} ${g.unit === 'unité' ? '' : g.unit} ${esc(g.name)}</span><small>${a.st === 'check' ? 'Unité du stock différente : modifie-la dans Stock (✎)' : 'En stock : ' + fmt(a.have / fac(g.unit)) + ' ' + (g.unit === 'unité' ? '' : g.unit)}</small></div><span class="st ${a.st}">${stLabel[a.st]}</span></div>`; }).join('')}</div>
+    ${rv.msg ? `<div class="hint" style="color:var(--ok)">${esc(rv.msg)}</div>` : ''}
+    <div class="f" style="padding:12px 0"><button class="btn alt" data-r="addmiss" style="flex:1 1 100%">AJOUTER LES INGRÉDIENTS MANQUANTS</button><button class="btn" data-r="cook" style="flex:1 1 100%">COMMENCER LA PRÉPARATION</button></div>
+    ${r.steps ? `<h2>Préparation</h2><div class="card" style="padding:14px;white-space:pre-wrap">${esc(r.steps)}</div>` : ''}
+    <div class="f" style="padding:12px 0"><button class="btn alt" data-r="edit">Modifier</button><button class="btn alt" data-r="del" style="color:var(--ko)">Supprimer</button></div>`;
+}
+function renderEdit(el){
+  const r = recipes.find(x => x.id === rv.id) || {}, L = r.id ? recIngs(r.id) : [];
+  const txt = L.map(g => `${fmt(Number(g.qty))} ${g.unit === 'unité' ? '' : g.unit + ' '}${g.name}`).join('\n');
+  el.innerHTML = `<h2>${r.id ? 'Modifier' : 'Nouvelle'} recette</h2><div class="card" style="padding:4px 14px 14px">
+    <label class="fld">Nom<input id="rn" value="${esc(r.name || '')}"></label>
+    <div class="two"><label class="fld">Catégorie<input id="rc" value="${esc(r.category || '')}" placeholder="Plat, dessert…"></label><label class="fld">Pour combien de personnes ?<input id="rb" type="number" min="1" value="${r.base_servings || 4}"></label></div>
+    <label class="fld">Description<input id="rd" value="${esc(r.description || '')}"></label>
+    <div class="two"><label class="fld">Préparation (min)<input id="rp" type="number" value="${r.prep_min || ''}"></label><label class="fld">Cuisson (min)<input id="rk" type="number" value="${r.cook_min || ''}"></label></div>
+    <label class="fld">Ingrédients (un par ligne : quantité, unité, nom)<textarea id="ri" rows="7" placeholder="500 g viande&#10;250 g pâtes&#10;400 g tomates&#10;2 oeufs&#10;20 cl crème">${esc(txt)}</textarea></label>
+    <label class="fld">Instructions<textarea id="rs" rows="6">${esc(r.steps || '')}</textarea></label>
+    <div class="hint" id="recErr" style="color:var(--ko)"></div>
+    <div class="f" style="padding:0"><button class="btn" data-r="save">Enregistrer</button><button class="btn alt" data-r="cancel">Annuler</button></div></div>`;
+}
+
+// --- Actions ---
+async function saveRecipe(){
+  const v = id => document.getElementById(id).value.trim(), err = m => { document.getElementById('recErr').textContent = m; };
+  const name = v('rn'); if(!name) return err('Donne un nom à la recette.');
+  const parsed = [], bad = [];
+  v('ri').split('\n').map(l => l.trim()).filter(Boolean).forEach(l => { const p = parseLine(l); p ? parsed.push(p) : bad.push(l); });
+  if(bad.length) return err('Ligne(s) non comprise(s) : ' + bad.join(' / ') + '. Écris par exemple « 250 g pâtes » ou « 2 oeufs ».');
+  if(!parsed.length) return err('Ajoute au moins un ingrédient.');
+  const bs = Math.max(1, parseInt(v('rb')) || 4);
+  const row = { name, category: v('rc') || null, description: v('rd') || null, base_servings: bs, prep_min: parseInt(v('rp')) || null, cook_min: parseInt(v('rk')) || null, steps: v('rs') || null };
+  let id = rv.id, r;
+  if(id){ r = await SB.from('recipes').update(row).eq('id', id); if(r.error) return showErr(r.error);
+          r = await SB.from('recipe_ingredients').delete().eq('recipe_id', id); if(r.error) return showErr(r.error); }
+  else { r = await SB.from('recipes').insert({ ...row, created_by: who }).select().single(); if(r.error) return showErr(r.error); id = r.data.id; }
+  r = await SB.from('recipe_ingredients').insert(parsed.map((p, i) => ({ recipe_id: id, name: p.name, qty: p.qty, unit: p.unit, position: i })));
+  if(r.error) return showErr(r.error);
+  rv = { ...rv, mode: 'view', id, sv: bs, msg: '' }; await loadRec();
+}
+
+async function addMissing(){
+  if(busyRec) return; const r = recipes.find(x => x.id === rv.id), f = rv.sv / r.base_servings;
+  await load(); await loadStock();
+  const todo = [], skip = [];
+  for(const g of recIngs(r.id)){ const a = avail(g, f); if(a.st === 'check') skip.push(g.name); else if(a.st !== 'ok') todo.push({ g, miss: a.missing / fac(g.unit) }); }
+  if(!todo.length){ rv.msg = skip.length ? `Rien à ajouter. À vérifier : ${skip.join(', ')}.` : 'Tout est disponible, rien à ajouter.'; return renderRec(); }
+  if(!confirm(`Ajouter à la liste de courses : ${todo.map(x => x.g.name).join(', ')} ?`)) return;
+  busyRec = true;
+  for(const { g, miss } of todo){
+    const ex = items.find(i => i.kind === 'liste' && i.got < i.qty && i.name.toLowerCase() === g.name.toLowerCase());
+    let res;
+    if(ex){ if(ex.need_unit === g.unit && ex.need_qty != null) res = await SB.from('shopping_items').update({ need_qty: Math.round((Number(ex.need_qty) + miss) * 100) / 100 }).eq('id', ex.id); }
+    else res = await SB.from('shopping_items').insert({ name: g.name, need_qty: Math.round(miss * 100) / 100, need_unit: g.unit, added_by: who });
+    if(res && res.error){ showErr(res.error); break; }
+  }
+  busyRec = false; await load();
+  rv.msg = `${todo.length} ingrédient(s) ajouté(s) à la liste de courses.` + (skip.length ? ` À vérifier : ${skip.join(', ')}.` : ''); renderRec();
+}
+
+function openCook(){
+  const r = recipes.find(x => x.id === rv.id), f = rv.sv / r.base_servings;
+  let ov = document.getElementById('cookOv'); if(!ov){ document.body.insertAdjacentHTML('beforeend', '<div class="ov" id="cookOv"><div class="sheet" id="cookSheet"></div></div>'); ov = document.getElementById('cookOv'); }
+  document.getElementById('cookSheet').innerHTML = `<b style="font-size:18px">Quantités réellement utilisées</b><div class="hint" style="padding-left:0">Ajuste si besoin. Elles seront retirées du stock quand tu valides.</div>
+    ${recIngs(r.id).map(g => `<div class="row" style="padding-left:0;padding-right:0"><div class="n">${esc(g.name)}</div><input data-used="${g.id}" type="number" step="any" min="0" value="${Math.round(Number(g.qty) * f * 100) / 100}" style="flex:0 0 90px"><span style="width:44px">${g.unit === 'unité' ? '' : g.unit}</span></div>`).join('')}
+    <div class="f" style="padding:12px 0 0"><button class="btn" data-r="cookgo">Valider et retirer du stock</button><button class="btn alt" data-r="cookcancel">Annuler</button></div>`;
+  ov.classList.add('on');
+}
+async function doCook(){
+  if(busyRec) return; busyRec = true;
+  const r = recipes.find(x => x.id === rv.id), done = [], skipped = [];
+  try{
+    await loadStock();
+    const c = await SB.from('recipe_cookings').insert({ recipe_id: r.id, servings: rv.sv, by_who: who }).select().single(); if(c.error) throw c.error;
+    for(const g of recIngs(r.id)){
+      const inp = document.querySelector(`[data-used="${g.id}"]`); let left = (parseFloat(inp && inp.value) || 0) * fac(g.unit); if(left <= 0) continue;
+      const comp = rank(g.name, stock).filter(x => x.s >= 1).map(x => x.i).filter(x => fam(x.unit) === fam(g.unit) && Number(x.qty) > 0);
+      if(!comp.length){ skipped.push(g.name); continue; }
+      for(const m of comp){
+        if(left <= 0) break; const take = Math.min(Number(m.qty), left), nq = Number(m.qty) - take; left -= take;
+        const u = await SB.from('stock_items').update({ qty: nq, status: nq === 0 ? 'epuise' : m.status }).eq('id', m.id); if(u.error) throw u.error;
+        await SB.from('stock_movements').insert({ stock_item_id: m.id, type: 'consommation', delta: -take, detail: 'Recette : ' + r.name, by_who: who });
+        if(nq === 0) done.push(m);
+      }
+    }
+  }catch(e){ showErr(e); busyRec = false; return; }
+  document.getElementById('cookOv').classList.remove('on'); busyRec = false;
+  await load(); await loadStock();
+  rv.msg = 'Préparation enregistrée, stock mis à jour.' + (skipped.length ? ` Non déduit (pas en stock ou unité différente) : ${skipped.join(', ')}.` : ''); renderRec();
+  if(done.length && confirm(`Épuisé : ${done.map(m => m.name).join(', ')}. Les ajouter à la liste de courses ?`)){
+    for(const m of done) if(!items.some(i => i.kind === 'liste' && i.got < i.qty && i.name.toLowerCase() === m.name.toLowerCase())) await SB.from('shopping_items').insert({ name: m.name, added_by: who });
+    load();
+  }
+}
+
+document.addEventListener('click', async e => {
+  const t = e.target.closest('[data-r]'); if(!t) return; const a = t.dataset.r;
+  if(a === 'new'){ rv = { ...rv, mode: 'edit', id: null }; return renderRec(); }
+  if(a === 'open'){ const r = recipes.find(x => x.id === t.dataset.id); rv = { ...rv, mode: 'view', id: r.id, sv: r.base_servings, msg: '' }; return renderRec(); }
+  if(a === 'back' || a === 'cancel'){ rv.mode = 'list'; rv.id = a === 'cancel' && rv.id ? rv.id : null; if(a === 'cancel' && rv.id) rv.mode = 'view'; return renderRec(); }
+  if(a === 'edit'){ rv.mode = 'edit'; return renderRec(); }
+  if(a === 'plus' || a === 'minus'){ rv.sv = Math.max(1, rv.sv + (a === 'plus' ? 1 : -1)); rv.msg = ''; return renderRec(); }
+  if(a === 'save') return saveRecipe();
+  if(a === 'addmiss') return addMissing();
+  if(a === 'cook') return openCook();
+  if(a === 'cookcancel') return document.getElementById('cookOv').classList.remove('on');
+  if(a === 'cookgo') return doCook();
+  const r = recipes.find(x => x.id === rv.id); if(!r) return;
+  if(a === 'fav'){ const u = await SB.from('recipes').update({ favorite: !r.favorite }).eq('id', r.id); showErr(u.error); return loadRec(); }
+  if(a === 'del' && confirm(`Supprimer la recette « ${r.name} » ?`)){ const d = await SB.from('recipes').delete().eq('id', r.id); showErr(d.error); rv = { ...rv, mode: 'list', id: null }; loadRec(); }
+});
+document.addEventListener('input', e => { if(e.target.id === 'recQ'){ rv.q = e.target.value; fillList(); } });
+SB.channel('rec').on('postgres_changes', { event: '*', schema: 'public', table: 'recipes' }, () => { if(!$('#vRec').hidden && rv.mode !== 'edit') loadRec(); }).subscribe();
 </script>
 </body>
 </html>
