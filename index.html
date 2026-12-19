@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Family OS</title>
+<style>
+:root{--bg:#F7F7F5;--card:#fff;--tx:#171717;--tx2:#777;--or:#FC4C02;--ok:#16A36A;--ko:#E5484D;--bd:#E8E8E8}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font-family:Inter,system-ui,-apple-system,sans-serif;padding-bottom:100px}
+header{max-width:640px;margin:auto;padding:22px 16px 6px;display:flex;justify-content:space-between;align-items:baseline}
+h1{font-size:22px;margin:0;letter-spacing:-.02em}h1 b{color:var(--or)}
+.who{color:var(--tx2);font-size:13px;background:none;border:0;cursor:pointer}
+main{max-width:640px;margin:auto;padding:0 16px}
+h2{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--tx2);margin:24px 0 8px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;overflow:hidden}
+.row{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--bd)}
+.row:last-child{border:0}
+.n{flex:1;min-width:0}.n small{color:var(--tx2);display:block;font-size:12px}
+.done .n span{text-decoration:line-through;color:var(--tx2)}
+.cnt{font-weight:700;font-variant-numeric:tabular-nums}.cnt.ok{color:var(--ok)}
+.x{background:none;border:0;color:var(--tx2);font-size:20px;padding:4px 8px;cursor:pointer}
+form{display:flex;gap:8px}
+input{font:inherit;padding:12px;border:1px solid var(--bd);border-radius:10px;flex:1;min-width:0;background:#fff}
+button{font:inherit}
+.btn{background:var(--or);color:#fff;border:0;border-radius:10px;padding:12px 16px;font-weight:600;cursor:pointer}
+.btn.alt{background:#fff;color:var(--tx);border:1px solid var(--bd)}
+.bar{position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:1px solid var(--bd);padding:12px 16px calc(12px + env(safe-area-inset-bottom))}
+.bar div{max-width:640px;margin:auto;display:flex;gap:8px}.bar .btn{flex:1}
+.ov{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:flex-end;justify-content:center;z-index:5}
+.ov.on{display:flex}
+.sheet{background:#fff;width:100%;max-width:640px;border-radius:16px 16px 0 0;padding:16px;max-height:88vh;overflow:auto}
+video{width:100%;border-radius:12px;background:#000;max-height:40vh;object-fit:cover}
+.opt{display:block;width:100%;text-align:left;padding:12px;margin-top:8px;border:1px solid var(--bd);border-radius:10px;background:#fff;cursor:pointer}
+.empty{color:var(--tx2);padding:14px;font-size:14px}
+.msg{font-size:14px;padding:10px 0;color:var(--ok);min-height:20px}
+.err{background:#fdecec;color:var(--ko);border-radius:10px;padding:10px 12px;margin-top:12px;font-size:14px;display:none}
+</style>
+</head>
+<body>
+<header><h1>Family <b>OS</b></h1><button class="who" id="who"></button></header>
+<main>
+  <form id="add"><input id="name" placeholder="Ajouter un article…" autocomplete="off" required><button class="btn">Ajouter</button></form>
+  <div class="err" id="err"></div>
+  <h2>À acheter</h2><div class="card" id="todo"></div>
+  <h2>Scannés</h2><div class="card" id="scanned"></div>
+  <h2>Achats supplémentaires</h2><div class="card" id="extra"></div>
+</main>
+<div class="bar"><div>
+  <button class="btn" id="scanBtn">Scanner</button>
+  <button class="btn alt" id="finish">Terminer les courses</button>
+</div></div>
+
+<div class="ov" id="scan"><div class="sheet">
+  <video id="v" playsinline muted></video>
+  <div class="msg" id="msg">Vise un code-barres…</div>
+  <div id="choice"></div>
+  <button class="btn alt" id="closeScan" style="width:100%">Fermer le scanner</button>
+</div></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
+<script>
+const SB = supabase.createClient(
+  'https://yxasxogqrdhuwwcpehwk.supabase.co',
+  'sb_publishable_NtbEZeYoow6GW4Q4opuEbA_wR6OcflK'
+);
+const $ = s => document.querySelector(s);
+const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let items = [], who = localStorage.getItem('who') || '';
+
+function showErr(e){ const b=$('#err'); b.textContent = e ? 'Erreur : ' + (e.message||e) : ''; b.style.display = e ? 'block' : 'none'; }
+function askWho(){ const n = prompt('Ton prénom ?', who); if(n){ who = n.trim(); localStorage.setItem('who', who); } $('#who').textContent = who ? '👤 ' + who : 'Prénom ?'; }
+
+async function load(){
+  const { data, error } = await SB.from('shopping_items').select('*').eq('archived', false).order('created_at');
+  showErr(error); items = data || []; render();
+}
+
+function row(i, mode){
+  const cnt = mode === 'todo' ? `${i.got}/${i.qty}` : (i.kind === 'extra' ? '×' + i.qty : `${i.got}/${i.qty}`);
+  return `<div class="row ${mode==='scanned'?'done':''}">
+    <div class="n"><span>${esc(i.name)}</span><small>${esc(i.added_by || '')}</small></div>
+    <div class="cnt ${mode==='scanned'?'ok':''}">${cnt}</div>
+    <button class="x" data-del="${i.id}" aria-label="Supprimer">×</button></div>`;
+}
+function fill(sel, list, mode, empty){ $(sel).innerHTML = list.length ? list.map(i => row(i, mode)).join('') : `<div class="empty">${empty}</div>`; }
+function render(){
+  fill('#todo',    items.filter(i => i.kind==='liste' && i.got < i.qty),  'todo',    'Rien à acheter pour le moment.');
+  fill('#scanned', items.filter(i => i.kind==='liste' && i.got >= i.qty), 'scanned', 'Aucun article scanné.');
+  fill('#extra',   items.filter(i => i.kind==='extra'),                   'extra',   'Aucun achat imprévu.');
+}
+
+// Ajout (sans doublon : si l'article existe déjà, on augmente la quantité)
+$('#add').addEventListener('submit', async e => {
+  e.preventDefault();
+  const name = $('#name').value.trim(); if(!name) return;
+  const same = items.find(i => i.kind==='liste' && i.got < i.qty && i.name.toLowerCase() === name.toLowerCase());
+  const r = same
+    ? await SB.from('shopping_items').update({ qty: same.qty + 1 }).eq('id', same.id)
+    : await SB.from('shopping_items').insert({ name, added_by: who });
+  showErr(r.error); $('#name').value = ''; load();
+});
+
+document.addEventListener('click', async e => {
+  const id = e.target.dataset && e.target.dataset.del;
+  if(id){ const r = await SB.from('shopping_items').delete().eq('id', id); showErr(r.error); load(); }
+});
+$('#who').onclick = askWho;
+
+// Terminer les courses : on range dans l'historique ce qui est scanné + les achats imprévus
+$('#finish').onclick = async () => {
+  const ids = items.filter(i => i.kind==='extra' || i.got >= i.qty).map(i => i.id);
+  if(!ids.length){ alert('Rien n\'a été scanné.'); return; }
+  if(!confirm(`Terminer les courses ? ${ids.length} article(s) seront enregistrés.`)) return;
+  const r = await SB.from('shopping_items').update({ archived: true }).in('id', ids);
+  showErr(r.error); load();
+};
+
+// ---------- Scanner ----------
+let reader = null, last = { code: '', t: 0 }, busy = false;
+async function openScan(){
+  $('#scan').classList.add('on'); $('#choice').innerHTML = ''; busy = false; $('#msg').textContent = 'Vise un code-barres…';
+  try{
+    reader = new ZXing.BrowserMultiFormatReader();
+    await reader.decodeFromConstraints({ video: { facingMode: 'environment' } }, 'v', r => { if(r) onCode(r.getText()); });
+  }catch(err){ $('#msg').style.color = 'var(--ko)'; $('#msg').textContent = 'Caméra indisponible : ' + err.message; }
+}
+function closeScan(){ if(reader){ reader.reset(); reader = null; } $('#scan').classList.remove('on'); load(); }
+$('#scanBtn').onclick = openScan; $('#closeScan').onclick = closeScan;
+
+async function lookup(code){
+  try{
+    const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=product_name,brands`);
+    const j = await r.json();
+    if(j.status === 1 && j.product && j.product.product_name) return j.product.product_name + (j.product.brands ? ' — ' + j.product.brands.split(',')[0] : '');
+  }catch(_){}
+  return '';
+}
+
+async function onCode(code){
+  if(busy) return;
+  const now = Date.now();
+  if(code === last.code && now - last.t < 3000) return;   // anti-scan accidentel
+  last = { code, t: now };
+  if(navigator.vibrate) navigator.vibrate(60);
+
+  // 1) Code déjà connu : on valide directement
+  const known = items.find(i => i.barcode === code);
+  if(known){
+    const patch = known.kind === 'extra' ? { qty: known.qty + 1, got: known.got + 1 } : { got: known.got + 1 };
+    const r = await SB.from('shopping_items').update(patch).eq('id', known.id);
+    if(r.error) return showErr(r.error);
+    await load(); $('#msg').style.color = 'var(--ok)'; $('#msg').textContent = '✓ ' + known.name; return;
+  }
+
+  // 2) Code nouveau : on demande à quel article il correspond
+  busy = true;
+  $('#msg').style.color = 'var(--tx2)'; $('#msg').textContent = 'Recherche du produit…';
+  const found = await lookup(code);
+  $('#msg').textContent = '';
+  const todo = items.filter(i => i.kind === 'liste' && i.got < i.qty);
+  $('#choice').innerHTML = `<p><b>${esc(found || 'Produit inconnu')}</b><br><small style="color:var(--tx2)">${esc(code)}</small></p>
+    ${todo.length ? '<small>C\'est quel article de ta liste ?</small>' : ''}
+    ${todo.map(i => `<button class="opt" data-link="${i.id}">${esc(i.name)}</button>`).join('')}
+    <input id="xname" value="${esc(found)}" placeholder="Nom du produit" style="width:100%;margin-top:10px">
+    <button class="opt" id="asExtra">➕ Achat supplémentaire (pas dans la liste)</button>
+    <button class="opt" id="skip">Ignorer</button>`;
+  $('#choice').onclick = async e => {
+    const t = e.target; let r;
+    if(t.dataset.link){
+      const it = items.find(i => i.id === t.dataset.link);
+      r = await SB.from('shopping_items').update({ barcode: code, got: it.got + 1 }).eq('id', it.id);
+    } else if(t.id === 'asExtra'){
+      const name = $('#xname').value.trim() || 'Produit ' + code;
+      r = await SB.from('shopping_items').insert({ name, kind: 'extra', qty: 1, got: 1, barcode: code, added_by: who });
+    } else if(t.id !== 'skip'){ return; }
+    if(r && r.error) return showErr(r.error);
+    $('#choice').innerHTML = ''; busy = false; await load();
+    $('#msg').style.color = 'var(--ok)'; $('#msg').textContent = r ? '✓ Enregistré' : 'Ignoré';
+  };
+}
+
+// ---------- Démarrage ----------
+if(!who) askWho(); else $('#who').textContent = '👤 ' + who;
+load();
+SB.channel('items').on('postgres_changes', { event: '*', schema: 'public', table: 'shopping_items' }, load).subscribe();
+</script>
+</body>
+</html>
